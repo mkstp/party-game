@@ -1,0 +1,13 @@
+{
+  "name": "how-well-do-you-know-us",
+  "version": "1.0.0",
+  "description": "A chaotic local-network party game for you and your friends.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}
