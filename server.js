@@ -1,205 +1,154 @@
+// Portal Playhouse — hub server.
+// One server = one party: everyone on the WiFi joins the same venue, hangs out
+// in the theatre lobby, and someone picks a game. Game rules live in games/;
+// this file only knows about players, the lobby, and routing events to the
+// active game. See README "Adding a game" for the module contract.
 const express = require('express');
 const http = require('http');
-const { Server } = require('socket.io');
+const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
+const { Server } = require('socket.io');
+const games = require('./games');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+// Drawings arrive as PNG data URLs, so allow bigger messages than the default 1MB.
+const io = new Server(server, { maxHttpBufferSize: 4e6 });
 
-app.use(express.static(__dirname + '/public'));
+app.use(express.static(path.join(__dirname, 'public')));
 
-// ---- Placeholder chaotic/funny personal prompts ----
-// Feel free to swap these for real inside jokes later — just edit this array.
-const PROMPTS = [
-  "What's the weirdest thing you've Googled at 3am?",
-  "If you got permanently banned from a store, which one and why?",
-  "What's your most unhinged food combination?",
-  "What fake talent would you confidently claim on a dating app?",
-  "What's the most chaotic thing you'd do with an unlimited budget for one day?",
-  "What conspiracy theory do you secretly find a little bit convincing?",
-  "What's your villain origin story?",
-  "What's the worst gift you'd actually be thrilled to receive?",
-  "If you had a warning label, what would it say?",
-  "What's a hill you would die on that literally nobody asked about?",
-  "What's your go-to excuse for being late?",
-  "If your life had a plot twist next week, what would it be?",
-  "What's the pettiest thing you've ever held a grudge about?",
-  "What's a weirdly specific thing that always makes you laugh?",
-  "What's the most 'you' object currently in your bag or backpack?",
-  "What's a skill you'd love to master purely to show off?",
-  "What's your most irrational fear?",
-  "What's a bad habit you have zero plans to fix?",
-  "If you were kicked out of the friend group, what would you have done?",
-  "What's the most dramatic reaction you've had to a minor inconvenience?"
-];
+// token -> { id, token, name, socketId, connected, wins }
+// The token lives in the browser's localStorage so a refresh or a locked
+// phone screen rejoins as the same player, keeping their score and wins.
+const players = new Map();
 
-function shuffledPrompts() {
-  const arr = [...PROMPTS];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
+let activeGame = null; // { meta, instance } | null
 
-// ---- Game state ----
-let players = []; // { id, name, score }
-let promptDeck = shuffledPrompts();
-let turnIndex = 0;
-let phase = 'lobby'; // lobby | answering | guessing | reveal | gameover
-let currentQuestion = null;
-let targetId = null;
-let targetAnswer = null;
-let guesses = {}; // playerId -> { text, judged, correct }
+function allPlayers() { return [...players.values()]; }
+function connectedPlayers() { return allPlayers().filter(p => p.connected); }
 
-function resetGameKeepPlayers() {
-  promptDeck = shuffledPrompts();
-  turnIndex = 0;
-  phase = players.length >= 2 ? 'lobby' : 'lobby';
-  currentQuestion = null;
-  targetId = null;
-  targetAnswer = null;
-  guesses = {};
-  players.forEach(p => p.score = 0);
-}
-
-function nextPrompt() {
-  if (promptDeck.length === 0) promptDeck = shuffledPrompts();
-  return promptDeck.pop();
-}
-
-function startTurn() {
-  if (players.length < 2) { phase = 'lobby'; return; }
-  targetId = players[turnIndex % players.length].id;
-  currentQuestion = nextPrompt();
-  targetAnswer = null;
-  guesses = {};
-  players.forEach(p => {
-    if (p.id !== targetId) guesses[p.id] = { text: null, judged: false, correct: false };
-  });
-  phase = 'answering';
-}
-
-function allGuessesIn() {
-  return Object.values(guesses).every(g => g.text !== null);
-}
-
-function allGuessesJudged() {
-  return Object.values(guesses).every(g => g.judged);
-}
-
-function buildStateFor(socketId) {
-  const me = players.find(p => p.id === socketId);
-  const target = players.find(p => p.id === targetId);
-  const isTarget = socketId === targetId;
-
-  const guessesOut = {};
-  Object.entries(guesses).forEach(([pid, g]) => {
-    const guesser = players.find(p => p.id === pid);
-    guessesOut[pid] = {
-      name: guesser ? guesser.name : '???',
-      text: (phase === 'reveal' || pid === socketId) ? g.text : (g.text !== null ? '(submitted)' : null),
-      judged: g.judged,
-      correct: g.correct
-    };
-  });
-
+function buildStateFor(player) {
   return {
-    you: me ? { id: me.id, name: me.name, score: me.score, isTarget } : null,
-    players: players.map(p => ({ id: p.id, name: p.name, score: p.score })),
-    phase,
-    minPlayersMet: players.length >= 2,
-    currentQuestion,
-    targetName: target ? target.name : null,
-    targetIsYou: isTarget,
-    targetAnswer: (phase === 'reveal' || isTarget) ? targetAnswer : null,
-    guesses: guessesOut,
-    youHaveGuessed: !isTarget && guesses[socketId] ? guesses[socketId].text !== null : false,
-    allGuessesJudged: allGuessesJudged()
+    now: Date.now(),
+    you: { id: player.id, name: player.name, wins: player.wins },
+    players: allPlayers().map(p => ({ id: p.id, name: p.name, wins: p.wins, connected: p.connected })),
+    games: games.list,
+    phase: activeGame ? 'game' : 'lobby',
+    activeGameId: activeGame ? activeGame.meta.id : null,
+    game: activeGame ? activeGame.instance.stateFor(player) : null,
   };
 }
 
-function broadcastState() {
-  players.forEach(p => {
-    io.to(p.id).emit('state', buildStateFor(p.id));
-  });
+function pushState() {
+  for (const p of connectedPlayers()) {
+    io.to(p.socketId).emit('state', buildStateFor(p));
+  }
+}
+
+// The context handed to game instances — their only line to the outside world.
+const ctx = {
+  players: allPlayers,
+  connected: connectedPlayers,
+  playerById: (id) => allPlayers().find(p => p.id === id) || null,
+  update: pushState,
+  emitTo: (player, event, payload) => {
+    if (player && player.connected) io.to(player.socketId).emit(event, payload);
+  },
+  emitAll: (event, payload) => {
+    for (const p of connectedPlayers()) io.to(p.socketId).emit(event, payload);
+  },
+  awardWins: (playerIds) => {
+    for (const id of playerIds) {
+      const p = ctx.playerById(id);
+      if (p) p.wins += 1;
+    }
+  },
+  end: () => endGame(),
+};
+
+function startGame(gameId) {
+  if (activeGame) return;
+  const mod = games.byId[gameId];
+  if (!mod) return;
+  // Sweep out players who wandered off, so the game starts with who's actually here.
+  for (const [token, p] of players) {
+    if (!p.connected) players.delete(token);
+  }
+  const roster = connectedPlayers();
+  if (roster.length < mod.meta.minPlayers) return;
+  activeGame = { meta: mod.meta, instance: new mod.Game(ctx, roster) };
+  activeGame.instance.start();
+  pushState();
+}
+
+function endGame() {
+  if (!activeGame) return;
+  if (typeof activeGame.instance.dispose === 'function') activeGame.instance.dispose();
+  activeGame = null;
+  pushState();
 }
 
 io.on('connection', (socket) => {
-  socket.on('join', (name) => {
-    name = (name || '').trim().slice(0, 20) || 'Mystery Guest';
-    if (!players.find(p => p.id === socket.id)) {
-      players.push({ id: socket.id, name, score: 0 });
+  let me = null;
+
+  socket.on('join', (payload) => {
+    const raw = (payload && typeof payload.name === 'string') ? payload.name : '';
+    const name = raw.trim().slice(0, 20) || 'Mystery Guest';
+    const token = (payload && typeof payload.token === 'string') ? payload.token : null;
+
+    let p = token ? players.get(token) : null;
+    if (p) {
+      p.name = name;
+      p.socketId = socket.id;
+      const wasGone = !p.connected;
+      p.connected = true;
+      if (wasGone && activeGame && typeof activeGame.instance.onReconnect === 'function') {
+        activeGame.instance.onReconnect(p);
+      }
+    } else {
+      p = {
+        id: crypto.randomUUID().slice(0, 8),
+        token: crypto.randomUUID(),
+        name,
+        socketId: socket.id,
+        connected: true,
+        wins: 0,
+      };
+      players.set(p.token, p);
+      if (activeGame && typeof activeGame.instance.onPlayerJoin === 'function') {
+        activeGame.instance.onPlayerJoin(p);
+      }
     }
-    broadcastState();
+    me = p;
+    socket.emit('welcome', { token: p.token, playerId: p.id });
+    pushState();
   });
 
-  socket.on('start-game', () => {
-    if (phase === 'lobby' && players.length >= 2) {
-      startTurn();
-      broadcastState();
-    }
+  socket.on('select-game', (payload) => {
+    if (!me || !me.connected) return;
+    if (payload && typeof payload.gameId === 'string') startGame(payload.gameId);
   });
 
-  socket.on('submit-answer', (text) => {
-    if (phase !== 'answering' || socket.id !== targetId) return;
-    targetAnswer = (text || '').trim().slice(0, 200) || '(left it blank, bold move)';
-    phase = 'guessing';
-    broadcastState();
-  });
-
-  socket.on('submit-guess', (text) => {
-    if (phase !== 'guessing' || !guesses[socket.id] || guesses[socket.id].text !== null) return;
-    guesses[socket.id].text = (text || '').trim().slice(0, 200) || '(no guess, chickened out)';
-    if (allGuessesIn()) {
-      phase = 'reveal';
-    }
-    broadcastState();
-  });
-
-  socket.on('judge-guess', ({ playerId, correct }) => {
-    if (phase !== 'reveal' || socket.id !== targetId) return;
-    if (!guesses[playerId]) return;
-    guesses[playerId].judged = true;
-    guesses[playerId].correct = !!correct;
-    if (correct) {
-      const p = players.find(pl => pl.id === playerId);
-      if (p) p.score += 1;
-    }
-    broadcastState();
-  });
-
-  socket.on('next-turn', () => {
-    if (phase !== 'reveal') return;
-    turnIndex += 1;
-    startTurn();
-    broadcastState();
-  });
-
-  socket.on('end-game', () => {
-    phase = 'gameover';
-    broadcastState();
-  });
-
-  socket.on('play-again', () => {
-    resetGameKeepPlayers();
-    broadcastState();
+  socket.on('game-event', (msg) => {
+    if (!me || !activeGame) return;
+    if (!msg || typeof msg.type !== 'string') return;
+    activeGame.instance.handleEvent(me, msg.type, msg);
+    pushState();
   });
 
   socket.on('disconnect', () => {
-    const wasTarget = socket.id === targetId;
-    players = players.filter(p => p.id !== socket.id);
-    delete guesses[socket.id];
-    if (players.length < 2) {
-      phase = 'lobby';
-    } else if (wasTarget && (phase === 'answering' || phase === 'guessing' || phase === 'reveal')) {
-      // target left mid-turn, just move on
-      startTurn();
-    } else if (phase === 'guessing' && allGuessesIn()) {
-      phase = 'reveal';
+    if (!me || me.socketId !== socket.id) return;
+    me.connected = false;
+    if (activeGame && typeof activeGame.instance.onDisconnect === 'function') {
+      activeGame.instance.onDisconnect(me);
     }
-    broadcastState();
+    // Everybody left mid-game: strike the set and reopen the lobby.
+    if (activeGame && connectedPlayers().length === 0) {
+      endGame();
+      return;
+    }
+    pushState();
   });
 });
 
@@ -212,8 +161,10 @@ server.listen(PORT, '0.0.0.0', () => {
       if (net.family === 'IPv4' && !net.internal) addresses.push(net.address);
     }
   }
-  console.log('\n🎉 How Well Do You Know Us? is running!\n');
-  console.log(`   Locally:   http://localhost:${PORT}`);
+  console.log('\n🎭 The Portal Playhouse is open!\n');
+  console.log(`   Locally:         http://localhost:${PORT}`);
   addresses.forEach(addr => console.log(`   On your network: http://${addr}:${PORT}`));
-  console.log('\n   Share the "On your network" link with your friends.\n');
+  console.log('\n   Share the network link — everyone on the same WiFi can join.');
+  if (process.env.PLAYHOUSE_FAST) console.log('   ⚡ FAST mode: all game timers are ~30x shorter (for testing).');
+  console.log('');
 });

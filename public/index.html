@@ -2,102 +2,46 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<title>How Well Do You Know Us?</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Portal Playhouse</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎭</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shrikhand&family=Nunito:wght@400;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/games.css">
 </head>
-<body>
+<body data-scene="theatre">
 
-<div class="confetti-layer" id="confetti"></div>
+<!-- JOIN: the ticket booth -->
+<section id="screen-join" class="screen active">
+  <div class="marquee marquee-join">
+    <div class="bulbs" aria-hidden="true"></div>
+    <h1 class="marquee-title">The Portal Playhouse</h1>
+    <div class="bulbs" aria-hidden="true"></div>
+  </div>
+  <div class="ticket-booth">
+    <p class="eyebrow">Tonight's show needs you</p>
+    <h2>What name goes on the playbill?</h2>
+    <input id="name-input" maxlength="20" placeholder="Your name" autocomplete="off">
+    <button id="join-btn" class="btn btn-primary">Step inside</button>
+    <p class="hint">Everyone on the same WiFi joins the same show.</p>
+  </div>
+</section>
 
-<header class="topbar">
-  <div class="brand">How Well Do You Know <span class="brand-accent">Us?</span></div>
-  <div class="scoreboard" id="scoreboard"></div>
+<!-- Slim marquee shown during games -->
+<header id="topbar" hidden>
+  <div class="topbar-brand">🎭 Portal Playhouse</div>
+  <div class="topbar-game" id="topbar-game"></div>
+  <div class="topbar-slot" id="topbar-slot"></div>
 </header>
 
-<main id="app">
+<section id="screen-lobby" class="screen"></section>
+<section id="screen-game" class="screen"><div id="game-root"></div></section>
 
-  <!-- JOIN -->
-  <section id="screen-join" class="screen active">
-    <div class="burst-card">
-      <h1>Pull up a chair.</h1>
-      <p class="sub">Type your name and jump in. Everyone answers on their own screen.</p>
-      <input id="name-input" maxlength="20" placeholder="Your name" autocomplete="off">
-      <button id="join-btn" class="btn btn-primary">Join the chaos</button>
-      <p class="hint" id="join-hint"></p>
-    </div>
-  </section>
-
-  <!-- LOBBY -->
-  <section id="screen-lobby" class="screen">
-    <div class="burst-card">
-      <h1>Waiting Room</h1>
-      <p class="sub">Need at least 2 players. Get everyone in, then someone hit start.</p>
-      <ul class="player-list" id="lobby-players"></ul>
-      <button id="start-btn" class="btn btn-primary" disabled>Start Game</button>
-      <p class="hint">Round 1: Predictions — guess what your friends secretly wrote.</p>
-    </div>
-  </section>
-
-  <!-- WAITING (not your turn to act) -->
-  <section id="screen-waiting" class="screen">
-    <div class="burst-card burst-card--quiet">
-      <p class="eyebrow" id="waiting-eyebrow">Hang tight</p>
-      <h1 id="waiting-text">Waiting...</h1>
-      <div class="spinner"></div>
-    </div>
-  </section>
-
-  <!-- ANSWERING (you are the target) -->
-  <section id="screen-answer" class="screen">
-    <div class="burst-card">
-      <p class="eyebrow">It's your prompt</p>
-      <h1 id="answer-question"></h1>
-      <p class="sub">Everyone else will try to guess what you write. Be yourself. Or don't.</p>
-      <textarea id="answer-input" maxlength="200" placeholder="Type your true answer..."></textarea>
-      <button id="answer-submit" class="btn btn-primary">Lock it in</button>
-    </div>
-  </section>
-
-  <!-- GUESSING -->
-  <section id="screen-guess" class="screen">
-    <div class="burst-card">
-      <p class="eyebrow" id="guess-eyebrow">Guess time</p>
-      <h1 id="guess-question"></h1>
-      <p class="sub" id="guess-sub"></p>
-      <textarea id="guess-input" maxlength="200" placeholder="What do you think they wrote?"></textarea>
-      <button id="guess-submit" class="btn btn-primary">Submit guess</button>
-    </div>
-  </section>
-
-  <!-- REVEAL -->
-  <section id="screen-reveal" class="screen">
-    <div class="burst-card">
-      <p class="eyebrow">The truth comes out</p>
-      <h1 id="reveal-question"></h1>
-      <div class="reveal-answer">
-        <span class="reveal-label" id="reveal-target-label"></span>
-        <p id="reveal-answer-text"></p>
-      </div>
-      <div class="guess-list" id="reveal-guesses"></div>
-      <div id="reveal-controls"></div>
-    </div>
-  </section>
-
-  <!-- GAME OVER -->
-  <section id="screen-gameover" class="screen">
-    <div class="burst-card">
-      <h1>Game Over 🎉</h1>
-      <div id="final-standings"></div>
-      <button id="play-again-btn" class="btn btn-primary">Play Again</button>
-    </div>
-  </section>
-
-</main>
+<div id="toast" hidden></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/client.js"></script>
+<script type="module" src="/js/main.js"></script>
 </body>
 </html>
