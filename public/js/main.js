@@ -2,11 +2,15 @@
 // the theatre lobby, and whichever game client is on stage.
 import { initEyeTracking } from './mascots.js';
 import { createLobby } from './lobby.js';
+import { prime as primeAudio, sfx, isMuted, setMuted } from './sound.js';
 import predictions from './games/predictions.js';
 import magnetMasterpieces from './games/magnet-masterpieces.js';
+import crankIt from './games/crank-it.js';
+import understage from './games/understage.js';
+import trapdoorDerby from './games/trapdoor-derby.js';
 
 const GAME_CLIENTS = Object.fromEntries(
-  [predictions, magnetMasterpieces].map(g => [g.id, g])
+  [predictions, magnetMasterpieces, crankIt, understage, trapdoorDerby].map(g => [g.id, g])
 );
 
 const els = {
@@ -126,4 +130,47 @@ function hideToast() {
   els.toast.hidden = true;
 }
 
+// ---- heckle tray ----
+// A row of emoji that anyone can fling across everyone's screens, any time,
+// in the lobby or mid-game. Purely social; the server just relays them.
+const HECKLES = ['🎉', '😂', '😱', '👏', '🍅', '💀', '❤️', '🐌'];
+
+function buildHeckleTray() {
+  const tray = document.createElement('div');
+  tray.id = 'heckle-tray';
+  for (const emoji of HECKLES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'heckle-btn';
+    b.textContent = emoji;
+    b.addEventListener('click', () => socket.emit('emote', { emoji }));
+    tray.appendChild(b);
+  }
+  const mute = document.createElement('button');
+  mute.type = 'button';
+  mute.className = 'heckle-btn heckle-mute';
+  mute.title = 'Sound on/off';
+  mute.textContent = isMuted() ? '🔇' : '🔊';
+  mute.addEventListener('click', () => {
+    setMuted(!isMuted());
+    mute.textContent = isMuted() ? '🔇' : '🔊';
+  });
+  tray.appendChild(mute);
+  document.body.appendChild(tray);
+}
+
+socket.on('emote', ({ name, emoji }) => {
+  sfx.emote();
+  const fly = document.createElement('div');
+  fly.className = 'heckle-fly';
+  fly.style.left = `${8 + Math.random() * 84}vw`;
+  fly.style.setProperty('--drift', `${(Math.random() * 2 - 1) * 120}px`);
+  fly.innerHTML = `<span>${emoji}</span><i></i>`;
+  fly.querySelector('i').textContent = name;
+  document.body.appendChild(fly);
+  setTimeout(() => fly.remove(), 2600);
+});
+
+buildHeckleTray();
+primeAudio();
 initEyeTracking();

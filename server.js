@@ -25,6 +25,9 @@ const players = new Map();
 
 let activeGame = null; // { meta, instance } | null
 
+// The approved heckling vocabulary. Kept server-side so nobody "extends" it.
+const EMOTES = ['🎉', '😂', '😱', '👏', '🍅', '💀', '❤️', '🐌'];
+
 function allPlayers() { return [...players.values()]; }
 function connectedPlayers() { return allPlayers().filter(p => p.connected); }
 
@@ -135,6 +138,19 @@ io.on('connection', (socket) => {
     if (!msg || typeof msg.type !== 'string') return;
     activeGame.instance.handleEvent(me, msg.type, msg);
     pushState();
+  });
+
+  // Heckles: tiny emoji that sail across everyone's screen. Not game state,
+  // just party noise — broadcast directly, never through pushState.
+  let lastEmoteAt = 0;
+  socket.on('emote', (payload) => {
+    if (!me || !me.connected) return;
+    const emoji = payload && EMOTES.includes(payload.emoji) ? payload.emoji : null;
+    if (!emoji) return;
+    const now = Date.now();
+    if (now - lastEmoteAt < 600) return; // one heckle at a time, please
+    lastEmoteAt = now;
+    io.emit('emote', { name: me.name, emoji });
   });
 
   socket.on('disconnect', () => {

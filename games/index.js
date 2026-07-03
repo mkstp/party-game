@@ -6,8 +6,11 @@
 // It will appear in the lobby as its own portal automatically.
 const predictions = require('./predictions');
 const magnetMasterpieces = require('./magnet-masterpieces');
+const crankIt = require('./crank-it');
+const understage = require('./understage');
+const trapdoorDerby = require('./trapdoor-derby');
 
-const GAMES = [predictions, magnetMasterpieces];
+const GAMES = [predictions, magnetMasterpieces, crankIt, understage, trapdoorDerby];
 
 module.exports = {
   list: GAMES.map(g => g.meta),

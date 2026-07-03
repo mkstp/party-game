@@ -2,7 +2,10 @@
 // cursor. Every game registers a mascot variant; the lobby puts them in portals.
 //
 // Variants: 'gabby' (big-eared gossip), 'smudge' (beret-wearing artist),
-// 'mystery' (just eyes in a dark portal, for games not yet written).
+// 'poppy' (party-hat spring gremlin who lives in a box), 'wick' (wide-eyed
+// basement dweller with a candle on their head), 'dash' (sweatband race
+// fanatic waving a checkered flag), and 'mystery' (just eyes in a dark
+// portal, for games not yet written).
 
 let uid = 0;
 
@@ -67,6 +70,44 @@ export function monsterSVG(variant, color) {
       <ellipse cx="0" cy="-16" rx="5" ry="5" fill="#F3B93F"/>
     </g>` : '';
 
+  const partyHat = variant === 'poppy' ? `
+    <g transform="rotate(8 112 46)">
+      <path d="M86 62 L112 8 L138 62 Z" fill="#F3B93F"/>
+      <path d="M95 43 L129 43 L138 62 L86 62 Z" fill="#7A4FBF"/>
+      <path d="M101 31 L123 31 L129 43 L95 43 Z" fill="#F3B93F"/>
+      <circle cx="112" cy="8" r="7" fill="#E05FA9"/>
+    </g>` : '';
+
+  const spring = variant === 'poppy' ? `
+    <g stroke="${dark}" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.9">
+      <path d="M74 196 Q110 210 146 196"/>
+      <path d="M78 208 Q110 222 142 208"/>
+    </g>` : '';
+
+  const candle = variant === 'wick' ? `
+    <g transform="rotate(-4 110 40)">
+      <circle cx="110" cy="26" r="20" fill="#FFE9A8" opacity="0.35"/>
+      <ellipse cx="110" cy="24" rx="6" ry="10" fill="#F3B93F"/>
+      <ellipse cx="110" cy="27" rx="3" ry="5" fill="#FFF6D8"/>
+      <rect x="103" y="34" width="14" height="22" rx="4" fill="#FFFDF6" stroke="#1D1C1A" stroke-width="2"/>
+      <path d="M103 40 q4 3 7 0 q4 -3 7 0" stroke="#E8842E" stroke-width="2.5" fill="none"/>
+    </g>` : '';
+
+  const sweatband = variant === 'dash' ? `
+    <path d="M46 82 Q110 46 174 82 L174 96 Q110 62 46 96 Z" fill="#D6382E"/>
+    <path d="M46 88 Q110 53 174 88" stroke="#FFFDF6" stroke-width="4" fill="none"/>` : '';
+
+  const flag = variant === 'dash' ? `
+    <g transform="translate(184 122) rotate(18)">
+      <rect x="-2" y="-30" width="5" height="72" rx="2.5" fill="#B98A5A"/>
+      <g transform="translate(3 -30)">
+        <rect width="44" height="30" fill="#FFFDF6" stroke="#1D1C1A" stroke-width="2"/>
+        <rect x="0" y="0" width="11" height="10" fill="#1D1C1A"/><rect x="22" y="0" width="11" height="10" fill="#1D1C1A"/>
+        <rect x="11" y="10" width="11" height="10" fill="#1D1C1A"/><rect x="33" y="10" width="11" height="10" fill="#1D1C1A"/>
+        <rect x="0" y="20" width="11" height="10" fill="#1D1C1A"/><rect x="22" y="20" width="11" height="10" fill="#1D1C1A"/>
+      </g>
+    </g>` : '';
+
   return `
     <svg class="monster monster-${variant}" viewBox="0 0 220 200" role="img" aria-label="A fuzzy monster">
       <defs>
@@ -76,6 +117,7 @@ export function monsterSVG(variant, color) {
           <stop offset="100%" stop-color="${color}"/>
         </radialGradient>
       </defs>
+      ${spring}
       <g filter="url(#${fid})">
         ${ears}
         <ellipse cx="110" cy="145" rx="82" ry="78" fill="url(#${gid})"/>
@@ -83,10 +125,14 @@ export function monsterSVG(variant, color) {
       </g>
       <path d="M66 138 Q110 176 154 138 Q132 158 110 158 Q88 158 66 138Z" fill="#411020"/>
       <ellipse cx="110" cy="152" rx="18" ry="7" fill="#E0606B"/>
-      ${googlyEye(82, 96, 20, color, blink)}
-      ${googlyEye(140, 92, 23, color, blink + 0.4)}
+      ${sweatband}
+      ${googlyEye(82, 96, variant === 'wick' ? 24 : 20, color, blink)}
+      ${googlyEye(140, 92, variant === 'wick' ? 27 : 23, color, blink + 0.4)}
       ${beret}
       ${brush}
+      ${partyHat}
+      ${candle}
+      ${flag}
     </svg>`;
 }
 

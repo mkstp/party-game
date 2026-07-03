@@ -73,6 +73,10 @@ async function waitAll(players, predicate, timeout) {
   return Promise.all(players.map(p => p.waitFor(predicate, timeout)));
 }
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 async function startServer() {
   const server = spawn(process.execPath, ['server.js'], {
     cwd: process.cwd(),
@@ -133,33 +137,125 @@ async function playMagnetMasterpieces(players) {
   await waitAll(players, s => s.activeGameId === 'magnet-masterpieces' && s.game.phase === 'curtain');
   players[0].send('lets-go');
 
-  await waitAll(players, s => s.game && s.game.phase === 'wordstorm');
   const words = ['sparkle', 'noodle', 'volcano'];
-  for (const [i, player] of players.entries()) {
-    player.send('word', { text: words[i] });
+  const totalRounds = players.length; // everyone curates once
+  for (let round = 1; round <= totalRounds; round++) {
+    await waitAll(players, s => s.game && s.game.phase === 'wordstorm' && s.game.round === round, 8000);
+    for (const [i, player] of players.entries()) {
+      player.send('word', { text: `${words[i]}${round}` });
+    }
+
+    await waitAll(players, s => s.game && s.game.phase === 'magnetpick', 5000);
+    const judge = players.find(p => p.state.game.youAreJudge);
+    assert(judge, 'magnet judge exists');
+    const picked = judge.state.game.magnets.slice(0, 3);
+    for (const word of picked) judge.send('pick', { word });
+    judge.send('confirm-prompt');
+
+    await waitAll(players, s => s.game && s.game.phase === 'drawing', 5000);
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    for (const player of players) {
+      if (player.state.game.youDraw) player.send('drawing', { art: png });
+    }
+
+    await waitAll(players, s => s.game && s.game.phase === 'judging', 5000);
+    const judgeNow = players.find(p => p.state.game.youAreJudge);
+    const order = judgeNow.state.game.entries.map(e => e.key);
+    assert(order.length > 0, 'gallery has entries to rank');
+    judgeNow.send('submit-ranking', { order });
+
+    await waitAll(players, s => s.game && s.game.phase === 'reveal', 5000);
+    assert(players[0].state.game.results.length > 0, 'magnet reveal has ranked results');
+    players[0].send('next');
   }
 
-  await waitAll(players, s => s.game && s.game.phase === 'magnetpick', 5000);
-  const judge = players.find(p => p.state.game.youAreJudge);
-  assert(judge, 'magnet judge exists');
-  const picked = judge.state.game.magnets.slice(0, 3);
-  for (const word of picked) judge.send('pick', { word });
-  judge.send('confirm-prompt');
+  await waitAll(players, s => s.game && s.game.phase === 'podium', 8000);
+  players[0].send('to-lobby');
+  await waitAll(players, s => s.phase === 'lobby');
+}
 
-  await waitAll(players, s => s.game && s.game.phase === 'drawing', 5000);
-  const png = 'data:image/png;base64,iVBORw0KGgo=';
-  for (const player of players) {
-    if (player.state.game.youDraw) player.send('drawing', { art: png });
+async function playCrankIt(players) {
+  players[0].socket.emit('select-game', { gameId: 'crank-it' });
+  await waitAll(players, s => s.activeGameId === 'crank-it' && s.game.phase === 'curtain');
+  players[0].send('lets-go');
+  await waitAll(players, s => s.game && s.game.phase === 'playing');
+
+  // Everyone mashes the crank on their turn until only one monster stands.
+  // The box is guaranteed to pop within a bounded number of cranks.
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    const g = players[0].state.game;
+    if (g && g.phase === 'gameover') break;
+    for (const p of players) {
+      const mine = p.state.game;
+      if (mine && mine.phase === 'playing' && mine.yourTurn) p.send('crank');
+    }
+    await sleep(100);
+  }
+  await waitAll(players, s => s.game && s.game.phase === 'gameover', 10000);
+  assert(players[0].state.game.winnerIds.length >= 1, 'crank-it crowned a survivor');
+  assert(players[0].state.game.standings.length === players.length, 'crank-it standings cover everyone');
+  players[0].send('to-lobby');
+  await waitAll(players, s => s.phase === 'lobby');
+}
+
+async function playUnderstage(players) {
+  players[0].socket.emit('select-game', { gameId: 'understage' });
+  await waitAll(players, s => s.activeGameId === 'understage' && s.game.phase === 'curtain');
+  players[0].send('lets-go');
+  await waitAll(players, s => s.game && s.game.phase === 'hunt');
+
+  for (const p of players) {
+    const g = p.state.game;
+    assert(g.you && Array.isArray(g.view) && g.view.length >= 1, `${p.name} got a first-person view slice`);
+    assert(g.minimap && g.minimap.cells.length >= 1, `${p.name} got a minimap`);
   }
 
-  await waitAll(players, s => s.game && s.game.phase === 'judging', 5000);
-  const judgeNow = players.find(p => p.state.game.youAreJudge);
-  const order = judgeNow.state.game.entries.map(e => e.key);
-  assert(order.length > 0, 'gallery has entries to rank');
-  judgeNow.send('submit-ranking', { order });
+  // Wander: turns and steps are accepted (server enforces walls + cooldown).
+  const before = players[0].state.game.you;
+  for (let i = 0; i < 8; i++) {
+    for (const p of players) {
+      p.send(i % 2 ? 'turn' : 'step', i % 2 ? { dir: 'right' } : { dir: 'forward' });
+    }
+    await sleep(130);
+  }
+  const after = players[0].state.game.you;
+  assert(after.steps > before.steps || after.bumps > before.bumps || after.facing !== before.facing,
+    'understage movement events register');
 
-  await waitAll(players, s => s.game && s.game.phase === 'reveal', 5000);
-  assert(players[0].state.game.results.length > 0, 'magnet reveal has ranked results');
+  // FAST mode shrinks the hunt to ~6s; the podium arrives on its own.
+  await waitAll(players, s => s.game && s.game.phase === 'podium', 20000);
+  assert(players[0].state.game.standings.length === players.length, 'understage podium standings');
+  players[0].send('to-lobby');
+  await waitAll(players, s => s.phase === 'lobby');
+}
+
+async function playTrapdoorDerby(players) {
+  players[0].socket.emit('select-game', { gameId: 'trapdoor-derby' });
+  await waitAll(players, s => s.activeGameId === 'trapdoor-derby' && s.game.phase === 'curtain');
+  const board = players[0].state.game.board;
+  assert(board.length === 34 && board.filter(t => t.t === 'portal').length === 4, 'derby board has portals');
+  players[0].send('lets-go');
+
+  // Distinct picks every round (no collisions), so the leader marches ~5/round
+  // minus whatever the curse and the floor decide. Round cap backstops us.
+  const values = [5, 3, 2];
+  for (let round = 0; round < 40; round++) {
+    const st = await players[0].waitFor(
+      s => s.game && (s.game.phase === 'pick' || s.game.phase === 'podium'), 25000);
+    if (st.game.phase === 'podium') break;
+    const seen = st.game.round;
+    players.forEach((p, i) => p.send('pick', { value: values[i] }));
+    await players[0].waitFor(
+      s => s.game && (s.game.phase === 'podium' || s.game.phase === 'reveal' ||
+        (s.game.phase === 'pick' && s.game.round > seen)), 25000);
+  }
+
+  await waitAll(players, s => s.game && s.game.phase === 'podium', 25000);
+  const podium = players[0].state.game;
+  assert(podium.standings.length === players.length, 'derby standings cover everyone');
+  players[0].send('to-lobby');
+  await waitAll(players, s => s.phase === 'lobby');
 }
 
 (async () => {
@@ -167,13 +263,18 @@ async function playMagnetMasterpieces(players) {
   const players = [new Player('Anna'), new Player('Edith'), new Player('Max')];
   try {
     await Promise.all(players.map(p => p.join()));
-    await waitAll(players, s => s.phase === 'lobby' && s.games.length === 2);
-    assert.deepStrictEqual(players[0].state.games.map(g => g.id).sort(), ['magnet-masterpieces', 'predictions']);
+    await waitAll(players, s => s.phase === 'lobby' && s.games.length === 5);
+    assert.deepStrictEqual(
+      players[0].state.games.map(g => g.id).sort(),
+      ['crank-it', 'magnet-masterpieces', 'predictions', 'trapdoor-derby', 'understage']);
 
     await playPredictions(players);
     await playMagnetMasterpieces(players);
+    await playCrankIt(players);
+    await playUnderstage(players);
+    await playTrapdoorDerby(players);
 
-    console.log('smoke ok: both multiplayer games are playable');
+    console.log('smoke ok: all five multiplayer games are playable');
   } finally {
     for (const player of players) player.close();
     server.kill('SIGTERM');
