@@ -1,13 +1,18 @@
 {
-  "name": "how-well-do-you-know-us",
-  "version": "1.0.0",
-  "description": "A chaotic local-network party game for you and your friends.",
+  "name": "portal-playhouse",
+  "version": "2.0.0",
+  "description": "A local-network party arcade: pick a game from the portal stage, everyone plays on their own screen.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "dev": "PLAYHOUSE_FAST=1 node server.js",
+    "test": "node test/smoke.js"
   },
   "dependencies": {
     "express": "^4.19.2",
     "socket.io": "^4.7.5"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.7.5"
   }
 }
